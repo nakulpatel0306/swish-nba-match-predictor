@@ -92,7 +92,7 @@
     .team.home { text-align: right; }
     .at { align-self: center; color: var(--muted); font-size: 15px; font-weight: 500; }
     .role { font-size: 13px; color: var(--muted); }
-    .tlogo { display: block; width: 64px; height: 64px; object-fit: contain; margin-bottom: 10px; }
+    .tlogo { display: block; width: 64px; height: 64px; background: center / contain no-repeat; margin-bottom: 10px; }
     .team.home .tlogo { margin-left: auto; }
     .mini { width: 22px; height: 22px; object-fit: contain; vertical-align: -5px; margin-right: 6px; }
     .final .pts .mini { width: 26px; height: 26px; vertical-align: -3px; margin: 0 4px 0 0; }
@@ -156,8 +156,8 @@
     h2 { font-weight: 850; font-size: clamp(34px, 3.6vw, 50px); line-height: .98; letter-spacing: -0.025em; margin: 0 0 18px; font-variation-settings: "wdth" 104; }
     .side p { color: var(--body); margin: 0 0 14px; }
     .side p strong { color: var(--ink); font-weight: 650; }
-    .term { margin-top: 24px; border-left: 3px solid var(--swish); padding: 4px 0 4px 16px; }
-    .term dt { font-weight: 750; font-size: 15px; }
+    .term { margin: 26px 0 0; border-top: 1px solid var(--rule); padding-top: 16px; }
+    .term dt { font-weight: 750; font-size: 15px; color: var(--swish-deep); }
     .term dd { margin: 2px 0 0; font-size: 15px; color: var(--body); }
     .term dd + dt { margin-top: 12px; }
     .stage { display: grid; gap: 20px; min-width: 0; }
@@ -357,7 +357,7 @@
           <div id="g-play">
             <div class="teams">
               <div class="team away">
-                <img class="tlogo" id="a-logo" alt="">
+                <span class="tlogo" id="a-logo" aria-hidden="true"></span>
                 <div class="role">Away</div>
                 <div class="city" id="a-city"></div>
                 <div class="name" id="a-name"></div>
@@ -366,7 +366,7 @@
               </div>
               <div class="at">at</div>
               <div class="team home">
-                <img class="tlogo" id="h-logo" alt="">
+                <span class="tlogo" id="h-logo" aria-hidden="true"></span>
                 <div class="role">Home</div>
                 <div class="city" id="h-city"></div>
                 <div class="name" id="h-name"></div>
@@ -450,7 +450,7 @@
             <p class="panel-title">Slide the window through a real season</p>
             <p class="panel-sub">Each bar is one game's point margin. The shaded 10 games make the feature, and the outlined game is the one being predicted, which never sits inside its own window.</p>
             <div class="controls">
-              <img class="tlogo" id="r-logo" alt="">
+              <span class="tlogo" id="r-logo" aria-hidden="true"></span>
               <select id="r-team" aria-label="Team"></select>
               <select id="r-season" aria-label="Season"></select>
             </div>
@@ -650,7 +650,7 @@
     };
     const team = code => TEAMS[code] || [code, code];
     const mini = code => TEAMS[code] ? `<img class="mini" src="logos/${code}.svg" alt="" loading="lazy">` : "";
-    const setLogo = (img, code) => { img.style.visibility = TEAMS[code] ? "" : "hidden"; if (TEAMS[code]) img.src = `logos/${code}.svg`; };
+    const setLogo = (node, code) => { node.style.backgroundImage = TEAMS[code] ? `url(logos/${code}.svg)` : "none"; };
     const seasonLabel = s => `${s - 1}–${String(s).slice(2)}`;
     const shortDate = iso => new Date(iso + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
     const S = D.summary;
