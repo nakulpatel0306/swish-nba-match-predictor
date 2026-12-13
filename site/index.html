@@ -1,0 +1,1060 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Swish: can you beat a model that calls 63% of NBA games?</title>
+  <meta name="description" content="Swish predicts NBA games from nine seasons of box scores. Pick real games against it, then learn how it was built, one machine learning idea at a time: baselines, features, logistic regression, walk-forward testing and calibration.">
+  <meta name="theme-color" content="#2350f0">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Swish: can you beat a model that calls 63% of NBA games?">
+  <meta property="og:description" content="Pick real NBA games against a model, then learn how it was built: baselines, features, logistic regression, walk-forward testing and calibration.">
+  <meta property="og:url" content="https://nakulpatel0306.github.io/swish-nba-match-predictor/">
+  <meta property="og:image" content="https://nakulpatel0306.github.io/swish-nba-match-predictor/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wdth,wght@0,62..125,300..900;1,62..125,400&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --paper: #ffffff;
+      --wash: #f2f4f8;
+      --ink: #0e1116;
+      --body: #3a404b;
+      --muted: #6b7280;
+      --rule: #dfe3ea;
+      --faint: #e9ecf2;
+      --swish: #2350f0;
+      --swish-deep: #1636b8;
+      --swish-soft: #e3e9fe;
+      --you: #f2581d;
+      --hit: #12804a;
+      --miss: #c2362f;
+      --grey-bar: #b9bfc9;
+      --col: min(1200px, calc(100% - 48px));
+    }
+    * { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; scroll-padding-top: 64px; }
+    body {
+      margin: 0; background: var(--paper); color: var(--ink);
+      font-family: "Archivo", system-ui, sans-serif; font-size: 17px; line-height: 1.55;
+      font-variation-settings: "wdth" 100;
+    }
+    a { color: inherit; }
+    :focus-visible { outline: 2px solid var(--swish); outline-offset: 3px; border-radius: 4px; }
+    .col { width: var(--col); margin-inline: auto; }
+    .num { font-variant-numeric: tabular-nums; }
+    svg text { font-family: "Archivo", system-ui, sans-serif; }
+    code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.86em; background: var(--faint); padding: 1px 5px; border-radius: 4px; }
+
+    /* Top bar: sits on the blue hero, turns white once you scroll past it. */
+    .top { position: sticky; top: 0; z-index: 20; background: var(--swish); color: #fff; transition: background .2s, color .2s, box-shadow .2s; }
+    .top.solid { background: rgba(255,255,255,.94); color: var(--ink); box-shadow: 0 1px 0 var(--rule); backdrop-filter: blur(8px); }
+    .top .col { display: flex; align-items: center; justify-content: space-between; height: 60px; }
+    .mark { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 21px; letter-spacing: -0.01em; text-decoration: none; font-variation-settings: "wdth" 118; }
+    .mark svg { width: 26px; height: 26px; }
+    .top nav { display: flex; gap: 4px; font-size: 14.5px; }
+    .top nav a { text-decoration: none; opacity: .78; padding: 6px 10px; border-radius: 999px; }
+    .top nav a:hover { opacity: 1; }
+    .top nav a.gh { opacity: 1; border: 1px solid currentColor; margin-left: 8px; }
+
+    /* Hero: the game, on a full-bleed blue court. */
+    .hero { position: relative; background: var(--swish); color: #fff; overflow: hidden; padding: 40px 0 64px; }
+    .court { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    .court * { fill: none; stroke: rgba(255,255,255,.13); stroke-width: 2; }
+    .hero .col { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 56px; align-items: center; }
+    h1 { font-weight: 850; font-size: clamp(44px, 5.8vw, 80px); line-height: .94; letter-spacing: -0.03em; margin: 0 0 22px; font-variation-settings: "wdth" 108; }
+    .lede { color: rgba(255,255,255,.86); font-size: 19px; max-width: 30em; margin: 0 0 30px; }
+    .lede strong { color: #fff; font-weight: 650; }
+    .tally { display: grid; grid-template-columns: 1fr 1fr; max-width: 440px; background: rgba(255,255,255,.1); border-radius: 14px; }
+    .tally > div { padding: 16px 20px 14px; }
+    .tally > div + div { border-left: 1px solid rgba(255,255,255,.2); }
+    .tally .who { font-size: 14px; color: rgba(255,255,255,.8); display: flex; align-items: center; gap: 8px; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
+    .tally .score { font-size: 60px; font-weight: 750; line-height: 1; margin-top: 6px; font-variation-settings: "wdth" 66; }
+    .tally .score small { font-size: 24px; opacity: .6; font-weight: 500; margin-left: 4px; }
+    .hint { font-size: 14px; color: rgba(255,255,255,.72); margin: 18px 0 0; max-width: 32em; }
+    .hint i.w, .hint i.l { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; }
+    .hint i.w { background: #fff; }
+    .hint i.l { background: rgba(255,255,255,.28); }
+
+    .card { background: var(--paper); color: var(--ink); border-radius: 18px; overflow: hidden; box-shadow: 0 30px 60px -30px rgba(6, 18, 80, .55); }
+    .card-head { display: flex; justify-content: space-between; align-items: center; padding: 14px 24px; border-bottom: 1px solid var(--faint); font-size: 14px; color: var(--muted); }
+    .card-head b { color: var(--ink); font-weight: 600; }
+    .pips { display: flex; gap: 4px; }
+    .pips i { width: 16px; height: 5px; border-radius: 3px; background: var(--faint); }
+    .pips i.hit { background: var(--hit); }
+    .pips i.miss { background: var(--miss); }
+    .pips i.now { background: var(--ink); }
+    .teams { display: grid; grid-template-columns: 1fr auto 1fr; align-items: stretch; }
+    .team { padding: 28px 24px 24px; }
+    .team.home { text-align: right; }
+    .at { align-self: center; color: var(--muted); font-size: 15px; font-weight: 500; }
+    .role { font-size: 13px; color: var(--muted); }
+    .tlogo { display: block; width: 64px; height: 64px; object-fit: contain; margin-bottom: 10px; }
+    .team.home .tlogo { margin-left: auto; }
+    .mini { width: 22px; height: 22px; object-fit: contain; vertical-align: -5px; margin-right: 6px; }
+    .final .pts .mini { width: 26px; height: 26px; vertical-align: -3px; margin: 0 4px 0 0; }
+    .final .pts > span { white-space: nowrap; }
+    .final .pts .lost .mini { filter: grayscale(1); opacity: .5; }
+    .city { font-size: 15px; color: var(--body); margin-top: 12px; }
+    .name { font-size: clamp(34px, 3.8vw, 50px); font-weight: 850; line-height: .95; letter-spacing: -0.01em; font-variation-settings: "wdth" 66; overflow-wrap: break-word; }
+    .rec { font-size: 13px; color: var(--muted); margin-top: 14px; }
+    .form { display: flex; gap: 4px; margin-top: 6px; }
+    .team.home .form { justify-content: flex-end; }
+    .form i { width: 15px; height: 15px; border-radius: 3px; background: var(--faint); }
+    .form i.w { background: var(--ink); }
+    .pick-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 0 24px 24px; }
+    .pick { appearance: none; border: 1.5px solid var(--ink); background: var(--paper); color: var(--ink); font: inherit; font-size: 16px; font-weight: 650; padding: 15px 16px; border-radius: 999px; cursor: pointer; transition: background .15s, color .15s; }
+    .pick:hover { background: var(--ink); color: #fff; }
+    .pick[disabled] { cursor: default; }
+    .pick.chosen { background: var(--you); border-color: var(--you); color: #fff; }
+    .pick.faded { opacity: .3; }
+    .pick.faded:hover { background: var(--paper); color: var(--ink); }
+
+    .reveal { border-top: 1px solid var(--faint); padding: 20px 24px 24px; display: none; background: #fbfcfe; }
+    .reveal.on { display: block; }
+    .swish-says { display: flex; justify-content: space-between; font-size: 14px; color: var(--muted); }
+    .swish-says b { color: var(--swish); font-weight: 650; }
+    .pbar { position: relative; height: 14px; border-radius: 7px; background: var(--faint); margin: 10px 0 6px; overflow: hidden; }
+    .pbar span { position: absolute; top: 0; bottom: 0; background: var(--swish); transform: scaleX(0); transition: transform .7s cubic-bezier(.2,.8,.2,1); }
+    .pbar span.on { transform: scaleX(1); }
+    .pbar .mid { position: absolute; left: 50%; top: -2px; bottom: -2px; width: 2px; background: var(--paper); }
+    .pnums { display: flex; justify-content: space-between; font-size: 14px; font-weight: 600; }
+    .final { display: flex; align-items: baseline; justify-content: space-between; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--faint); }
+    .final .label { font-size: 14px; color: var(--muted); }
+    .final .pts { font-size: 36px; font-weight: 750; font-variation-settings: "wdth" 66; line-height: 1; }
+    .final .pts .lost { color: var(--muted); font-weight: 500; }
+    .verdicts { display: flex; gap: 22px; margin-top: 14px; font-size: 15px; }
+    .verdicts span { display: flex; align-items: center; gap: 8px; }
+    .ok { color: var(--hit); font-weight: 650; }
+    .no { color: var(--miss); font-weight: 650; }
+    .why { font-size: 14px; color: var(--body); margin: 12px 0 0; }
+    .why a { color: var(--swish); }
+    .next { margin-top: 18px; appearance: none; border: 0; background: var(--ink); color: #fff; font: inherit; font-weight: 650; font-size: 15px; padding: 12px 22px; border-radius: 999px; cursor: pointer; }
+    .next:hover { background: #2a2f38; }
+    .done { padding: 30px 24px 28px; display: none; }
+    .done.on { display: block; }
+    .done h3 { font-size: 34px; line-height: 1.02; margin: 0 0 12px; font-weight: 850; font-variation-settings: "wdth" 100; letter-spacing: -0.02em; }
+    .done p { color: var(--body); margin: 0 0 6px; }
+
+    /* Table of contents strip under the hero */
+    .toc { background: var(--ink); color: #fff; }
+    .toc ol { list-style: none; margin: 0 auto; padding: 0; display: grid; grid-template-columns: repeat(6, 1fr); }
+    .toc li a { display: block; padding: 16px 16px 18px 0; text-decoration: none; font-size: 14px; color: rgba(255,255,255,.62); border-top: 3px solid transparent; transition: color .15s, border-color .15s; }
+    .toc li a b { display: block; color: #fff; font-weight: 650; font-size: 15px; }
+    .toc li a:hover { color: rgba(255,255,255,.9); border-top-color: var(--swish); }
+
+    /* Chapters: text on the left (sticky), the thing to play with on the right. */
+    .chapter { padding: 80px 0; }
+    .chapter.alt { background: var(--wash); }
+    .chapter > .col { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 64px; align-items: start; }
+    .side { position: sticky; top: 96px; }
+    .ch-n { display: flex; align-items: baseline; gap: 12px; margin-bottom: 14px; color: var(--swish); font-weight: 750; font-size: 15px; }
+    .ch-n span { font-size: 56px; line-height: .8; font-weight: 850; font-variation-settings: "wdth" 62; }
+    h2 { font-weight: 850; font-size: clamp(34px, 3.6vw, 50px); line-height: .98; letter-spacing: -0.025em; margin: 0 0 18px; font-variation-settings: "wdth" 104; }
+    .side p { color: var(--body); margin: 0 0 14px; }
+    .side p strong { color: var(--ink); font-weight: 650; }
+    .term { margin-top: 24px; border-left: 3px solid var(--swish); padding: 4px 0 4px 16px; }
+    .term dt { font-weight: 750; font-size: 15px; }
+    .term dd { margin: 2px 0 0; font-size: 15px; color: var(--body); }
+    .term dd + dt { margin-top: 12px; }
+    .stage { display: grid; gap: 20px; min-width: 0; }
+    .panel { background: var(--paper); border: 1px solid var(--rule); border-radius: 16px; padding: 26px; min-width: 0; }
+    .chapter:not(.alt) .panel { background: var(--wash); border-color: transparent; }
+    .panel-title { font-weight: 700; font-size: 16px; margin: 0 0 4px; }
+    .panel-sub { font-size: 14px; color: var(--muted); margin: 0 0 18px; }
+    .note { font-size: 13.5px; color: var(--muted); margin: 16px 0 0; }
+    .big-stats { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--rule); margin-top: 20px; }
+    .big-stats div { padding: 16px 0 0; }
+    .big-stats div + div { border-left: 1px solid var(--rule); padding-left: 18px; }
+    .big-stats b { display: block; font-size: 40px; line-height: 1; font-weight: 750; font-variation-settings: "wdth" 66; }
+    .big-stats span { font-size: 13.5px; color: var(--muted); }
+    .legend { display: flex; gap: 20px; font-size: 14px; color: var(--body); margin-top: 16px; flex-wrap: wrap; }
+    .legend span { display: flex; align-items: center; gap: 8px; }
+    .legend i { width: 14px; height: 14px; border-radius: 3px; display: inline-block; }
+    select, input[type=range] { font: inherit; }
+    select { appearance: none; background: var(--paper) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%230e1116' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 12px center; border: 1px solid var(--rule); border-radius: 999px; padding: 8px 32px 8px 14px; font-size: 14.5px; color: var(--ink); cursor: pointer; }
+    input[type=range] { flex: 1; accent-color: var(--swish); min-width: 0; }
+    .controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 16px; }
+    .controls .tlogo { width: 40px; height: 40px; margin: 0 4px 0 0; }
+    .slider-row { display: flex; align-items: center; gap: 16px; margin: 4px 0 18px; }
+    .slider-row b { min-width: 3.6em; text-align: right; }
+
+    /* 1: baseline ladder */
+    .ladder { display: grid; gap: 12px; }
+    .rung { display: grid; grid-template-columns: 200px 1fr 60px; gap: 16px; align-items: center; font-size: 15px; }
+    .rung .track { height: 28px; background: var(--faint); border-radius: 6px; position: relative; overflow: hidden; }
+    .rung .fill { position: absolute; inset: 0 auto 0 0; background: var(--grey-bar); border-radius: 6px; transform: scaleX(0); transform-origin: left; transition: transform .9s cubic-bezier(.2,.8,.2,1); }
+    .rung .fill.on { transform: scaleX(1); }
+    .rung.line .fill { background: #8d95a3; }
+    .rung.best .fill { background: var(--swish); }
+    .rung.best { font-weight: 700; }
+    .rung .v { text-align: right; font-weight: 650; font-variation-settings: "wdth" 80; font-size: 17px; }
+    .rung .tag { font-size: 12.5px; color: var(--muted); font-weight: 400; display: block; }
+
+    /* 2: rolling window */
+    .roll-read { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; border-top: 1px solid var(--rule); margin-top: 14px; }
+    .roll-read div { padding: 14px 0 0; }
+    .roll-read div + div { border-left: 1px solid var(--rule); padding-left: 16px; }
+    .roll-read b { display: block; font-size: 32px; font-weight: 750; line-height: 1; font-variation-settings: "wdth" 66; }
+    .roll-read span { font-size: 13.5px; color: var(--muted); }
+
+    /* 3: sigmoid + weights */
+    .weights { display: grid; gap: 7px; }
+    .wrow { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr); align-items: center; font-size: 14.5px; }
+    .wrow .wl { padding-right: 16px; line-height: 1.25; }
+    .wrow .wl small { display: block; font-size: 12.5px; color: var(--muted); }
+    .wrow .neg, .wrow .pos { height: 16px; position: relative; }
+    .wrow .neg { border-right: 1px solid var(--ink); }
+    .wrow .neg span, .wrow .pos span { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
+    .wrow .neg span { right: 0; background: var(--grey-bar); }
+    .wrow .pos span { left: 0; background: var(--swish); }
+    .wcap { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr); font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+    .wcap span:nth-child(2) { text-align: right; padding-right: 10px; }
+    .wcap span:nth-child(3) { padding-left: 10px; }
+
+    /* 4: walk-forward */
+    .wf { display: grid; gap: 5px; }
+    .wf-row { display: grid; grid-template-columns: 86px repeat(9, minmax(0, 1fr)) 64px; gap: 5px; align-items: center; font-size: 13.5px; border-radius: 6px; }
+    .wf-row .lab { color: var(--body); }
+    .wf-row .cell { height: 28px; border-radius: 4px; background: var(--faint); }
+    .chapter.alt .wf-row .cell:not(.train):not(.test) { background: var(--wash); }
+    .wf-row .cell.train { background: var(--ink); }
+    .wf-row .cell.test { background: var(--swish); }
+    .wf-row .acc { text-align: right; font-weight: 650; }
+    .wf-row.head .cell { background: none !important; height: auto; text-align: center; color: var(--muted); font-size: 12px; }
+    .wf-row.head .acc { color: var(--muted); font-weight: 400; font-size: 12px; }
+    .steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px; counter-reset: step; }
+    .steps li { padding: 16px 0 16px 40px; border-top: 1px solid var(--rule); position: relative; counter-increment: step; font-size: 15px; color: var(--body); }
+    .steps li::before { content: counter(step); position: absolute; left: 0; top: 14px; width: 26px; height: 26px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 13px; font-weight: 700; display: grid; place-items: center; }
+    .steps li b { color: var(--ink); display: block; font-size: 16px; }
+
+    /* 5: calibration */
+    .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
+    .readout { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); margin-bottom: 16px; }
+    .readout div { padding: 12px 0 10px; }
+    .readout div + div { border-left: 1px solid var(--rule); padding-left: 16px; }
+    .readout b { display: block; font-size: 36px; line-height: 1; font-weight: 750; font-variation-settings: "wdth" 66; }
+    .readout span { font-size: 13.5px; color: var(--muted); }
+    .misses { list-style: none; margin: 0; padding: 0; }
+    .misses li { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; padding: 12px 0; border-top: 1px solid var(--rule); font-size: 15px; }
+    .misses li span { color: var(--muted); font-size: 13.5px; }
+    .misses li span.mt { color: var(--ink); font-size: inherit; display: flex; align-items: center; }
+    .misses .mini { width: 28px; height: 28px; margin-right: 10px; }
+    .misses li > span:nth-child(3) { padding-left: 38px; }
+    .misses .p { font-weight: 700; color: var(--swish); text-align: right; }
+    .misses .sc { text-align: right; }
+
+    /* 7: tests */
+    .checks { list-style: none; padding: 0; margin: 0; display: grid; gap: 0; }
+    .checks li { padding: 16px 0; border-top: 1px solid var(--rule); display: grid; grid-template-columns: 26px 1fr auto; gap: 12px; color: var(--body); font-size: 15.5px; align-items: start; }
+    .checks li b { color: var(--ink); font-weight: 700; display: block; }
+    .checks code { white-space: nowrap; }
+    .checks .pass { font-size: 12.5px; font-weight: 700; color: var(--hit); background: #e2f3ea; padding: 2px 8px; border-radius: 999px; }
+    .checks svg { margin-top: 3px; }
+
+    .end { background: var(--swish); color: #fff; padding: 72px 0; }
+    .end .col { display: flex; justify-content: space-between; align-items: end; gap: 40px; flex-wrap: wrap; }
+    .end h2 { max-width: 13em; margin: 0; }
+    .end p { margin: 14px 0 0; color: rgba(255,255,255,.82); max-width: 34em; }
+    .btns { display: flex; gap: 10px; flex-wrap: wrap; }
+    .btn { display: inline-block; text-decoration: none; font-weight: 650; font-size: 15px; padding: 13px 24px; border-radius: 999px; border: 1.5px solid #fff; }
+    .btn.solid { background: #fff; color: var(--swish-deep); }
+    footer { padding: 26px 0 36px; font-size: 14px; color: var(--muted); }
+    footer .col { display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
+
+    .tip { position: fixed; pointer-events: none; background: var(--ink); color: #fff; font-size: 13px; padding: 7px 10px; border-radius: 6px; opacity: 0; transition: opacity .12s; z-index: 30; max-width: 260px; }
+
+    @media (max-width: 960px) {
+      .hero .col, .chapter > .col, .two { grid-template-columns: 1fr; gap: 28px; }
+      .side { position: static; }
+      /* On one column the game comes straight after the pitch; the tally follows it. */
+      .intro { display: contents; }
+      .hero h1 { order: 1; margin: 0; }
+      .lede { order: 2; margin: 0; }
+      .card { order: 3; }
+      .tally { order: 4; }
+      .hint { order: 5; margin: 0; }
+      .toc ol { grid-template-columns: repeat(3, 1fr); }
+      .top nav a:not(.gh) { display: none; }
+      .chapter { padding: 56px 0; }
+      .scroll { overflow-x: auto; margin: 0 -26px; padding: 0 26px; }
+      .scroll svg { min-width: 640px; }
+    }
+    @media (max-width: 600px) {
+      :root { --col: calc(100% - 32px); }
+      .panel { padding: 18px; }
+      .team { padding: 22px 14px 16px; }
+      .name { font-size: 28px; font-variation-settings: "wdth" 62; }
+      .tlogo { width: 52px; height: 52px; }
+      .pick-row, .reveal { padding-left: 14px; padding-right: 14px; }
+      .card-head { padding: 12px 14px; }
+      .pips i { width: 9px; }
+      .form i { width: 11px; height: 11px; gap: 3px; }
+      .rung { grid-template-columns: 1fr 56px; row-gap: 6px; }
+      .rung .label { grid-column: 1 / -1; }
+      .toc ol { grid-template-columns: repeat(2, 1fr); }
+      .steps { grid-template-columns: 1fr; }
+      .big-stats b, .readout b, .roll-read b { font-size: 28px; }
+      .big-stats { grid-template-columns: 1fr; }
+      .big-stats div + div { border-left: 0; padding-left: 0; border-top: 1px solid var(--rule); margin-top: 14px; }
+      .big-stats div { display: grid; grid-template-columns: 84px 1fr; gap: 12px; align-items: center; }
+      .wf-row { grid-template-columns: 64px repeat(9, minmax(0, 1fr)) 46px; gap: 3px; font-size: 12px; }
+      .wf-row.head .cell { font-size: 0; }
+      .wcap, .wrow { grid-template-columns: minmax(0, 1.5fr) minmax(0, .8fr) minmax(0, .8fr); }
+      .checks li { grid-template-columns: 22px 1fr; }
+      .checks .pass { display: none; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * { transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <header class="top" id="top">
+    <div class="col">
+      <a class="mark" href="#">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="2"/><path d="M2.5 12h19M12 2c3 3 3 17 0 20M12 2c-3 3-3 17 0 20" stroke="currentColor" stroke-width="1.6"/></svg>
+        Swish
+      </a>
+      <nav>
+        <a href="#baselines">Baselines</a>
+        <a href="#features">Features</a>
+        <a href="#model">Model</a>
+        <a href="#testing">Testing</a>
+        <a href="#calibration">Calibration</a>
+        <a class="gh" href="https://github.com/nakulpatel0306/swish-nba-match-predictor">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <svg class="court" viewBox="0 0 1440 720" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <line x1="720" y1="-10" x2="720" y2="730"/>
+        <circle cx="720" cy="360" r="110"/>
+        <circle cx="720" cy="360" r="36"/>
+        <path d="M-10 70h200a290 290 0 0 1 0 580H-10"/>
+        <path d="M1450 70h-200a290 290 0 0 0 0 580h200"/>
+        <rect x="-10" y="270" width="210" height="180"/>
+        <rect x="1240" y="270" width="210" height="180"/>
+      </svg>
+      <div class="col">
+        <div class="intro">
+          <h1>Can you beat a model that calls 63% of NBA games?</h1>
+          <p class="lede">Swish predicts who wins from nine seasons of box scores. These are real games it predicted <strong>without ever seeing them</strong>. Pick a winner, see what Swish said, then scroll down to learn how it works.</p>
+          <div class="tally" aria-live="polite">
+            <div><span class="who"><i class="dot" style="background:var(--you)"></i>You</span><div class="score num" id="you-score">0<small>/0</small></div></div>
+            <div><span class="who"><i class="dot" style="background:#fff"></i>Swish</span><div class="score num" id="swish-score">0<small>/0</small></div></div>
+          </div>
+          <p class="hint">10 games a round, drawn from <span id="pool-size" class="num"></span> held-out games, 2017–18 to 2023–24. You see each team's last 10 results (<i class="w"></i> win, <i class="l"></i> loss, oldest first) and who's at home. Swish sees how they shot, defended and moved the ball in those games too.</p>
+        </div>
+
+        <div class="card" id="game">
+          <div class="card-head"><span id="g-date"></span><span class="pips" id="pips" role="img"></span></div>
+          <div id="g-play">
+            <div class="teams">
+              <div class="team away">
+                <img class="tlogo" id="a-logo" alt="">
+                <div class="role">Away</div>
+                <div class="city" id="a-city"></div>
+                <div class="name" id="a-name"></div>
+                <div class="rec">Last 10 games</div>
+                <div class="form" id="a-form"></div>
+              </div>
+              <div class="at">at</div>
+              <div class="team home">
+                <img class="tlogo" id="h-logo" alt="">
+                <div class="role">Home</div>
+                <div class="city" id="h-city"></div>
+                <div class="name" id="h-name"></div>
+                <div class="rec">Last 10 games</div>
+                <div class="form" id="h-form"></div>
+              </div>
+            </div>
+            <div class="pick-row">
+              <button class="pick" id="pick-a"></button>
+              <button class="pick" id="pick-h"></button>
+            </div>
+            <div class="reveal" id="reveal" aria-live="polite">
+              <div class="swish-says"><span>Swish's win probability</span><span id="s-pick"></span></div>
+              <div class="pbar"><span id="p-fill"></span><i class="mid"></i></div>
+              <div class="pnums num"><span id="p-a"></span><span id="p-h"></span></div>
+              <div class="final"><span class="label">Final</span><span class="pts num" id="final"></span></div>
+              <div class="verdicts"><span id="v-you"></span><span id="v-swish"></span></div>
+              <p class="why" id="why"></p>
+              <button class="next" id="next">Next game</button>
+            </div>
+          </div>
+          <div class="done" id="done">
+            <h3 id="done-h"></h3>
+            <p id="done-p"></p>
+            <button class="next" id="again">Play another 10</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <nav class="toc" aria-label="Chapters">
+      <ol class="col">
+        <li><a href="#baselines"><b>1. Baselines</b>What to beat</a></li>
+        <li><a href="#features"><b>2. Features</b>Past games to numbers</a></li>
+        <li><a href="#model"><b>3. The model</b>Evidence to odds</a></li>
+        <li><a href="#testing"><b>4. Testing</b>No peeking ahead</a></li>
+        <li><a href="#calibration"><b>5. Calibration</b>Honest probabilities</a></li>
+        <li><a href="#tests"><b>6. Guardrails</b>Tests that fail the build</a></li>
+      </ol>
+    </nav>
+
+    <section class="chapter" id="baselines">
+      <div class="col">
+        <div class="side">
+          <div class="ch-n"><span>1</span>Baselines</div>
+          <h2>Start with the dumbest thing that works</h2>
+          <p>A number like 63% means nothing alone. A coin gets 50%. <strong>Always picking the home team gets <span id="hc-1" class="num"></span></strong>, with no model at all. That's the real line to beat, and the honest way to report a model is by how far it gets past it.</p>
+          <p>Swish clears it by <strong><span id="lift-all" class="num"></span> points</strong>. XGBoost, a heavier model run on the exact same splits, lands just short of it.</p>
+          <dl class="term"><dt>Baseline</dt><dd>The simplest reasonable predictor. If a model can't beat it, the model hasn't learned anything useful.</dd></dl>
+        </div>
+        <div class="stage">
+          <div class="panel">
+            <p class="panel-title">Accuracy on the same held-out games</p>
+            <p class="panel-sub">Bars start at 45% so the gaps are readable. <span id="n-preds" class="num"></span> predictions, one from each team's side of every game.</p>
+            <div class="ladder" id="rungs"></div>
+          </div>
+          <div class="panel">
+            <p class="panel-title">Accuracy isn't the only score</p>
+            <p class="panel-sub">Three more ways to grade the same predictions, each catching something accuracy misses.</p>
+            <div class="big-stats">
+              <div><b class="num" id="auc"></b><span>AUC: how well it ranks winners above losers (0.5 is random)</span></div>
+              <div><b class="num" id="brier"></b><span>Brier score: average squared miss on the probability (0.25 is a coin)</span></div>
+              <div><b class="num" id="ece2"></b><span>Calibration error: gap between stated and real win rates</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="chapter alt" id="features">
+      <div class="col">
+        <div class="side">
+          <div class="ch-n"><span>2</span>Features</div>
+          <h2>Turn past games into numbers</h2>
+          <p>A model can't read a box score. It needs a row of numbers per game, called <strong>features</strong>. Swish builds them by averaging each stat over a team's <strong>last 10 games</strong>: shooting, rebounds, pace, points allowed, and <span id="n-cands" class="num"></span> candidates in all.</p>
+          <p>The rule that matters most: the window only looks backwards. If tonight's game slipped into its own average, the model would be scored on a game it had already seen. That's <strong>leakage</strong>, and it's the most common way sports models look great on paper and fail live.</p>
+          <dl class="term"><dt>Rolling window</dt><dd>An average over the most recent N games that moves forward one game at a time.</dd><dt>Leakage</dt><dd>Any information about the answer reaching the model before it predicts.</dd></dl>
+        </div>
+        <div class="stage">
+          <div class="panel">
+            <p class="panel-title">Slide the window through a real season</p>
+            <p class="panel-sub">Each bar is one game's point margin. The shaded 10 games make the feature, and the outlined game is the one being predicted, which never sits inside its own window.</p>
+            <div class="controls">
+              <img class="tlogo" id="r-logo" alt="">
+              <select id="r-team" aria-label="Team"></select>
+              <select id="r-season" aria-label="Season"></select>
+            </div>
+            <div class="scroll"><svg id="roll" viewBox="0 0 680 250" role="img" aria-label="Point margin per game across a season, with the 10-game window highlighted"></svg></div>
+            <div class="slider-row">
+              <input type="range" id="r-k" min="10" max="60" value="30" aria-label="Game being predicted">
+              <b class="num" id="r-kv"></b>
+            </div>
+            <div class="roll-read">
+              <div><b class="num" id="r-avg"></b><span>average margin, last 10</span></div>
+              <div><b class="num" id="r-wins"></b><span>wins in the window</span></div>
+              <div><b class="num" id="r-out"></b><span id="r-out-l">what happened next</span></div>
+            </div>
+            <p class="note">Only games in the dataset are shown, about 80% of each season, so some gaps between dates are real.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="chapter" id="model">
+      <div class="col">
+        <div class="side">
+          <div class="ch-n"><span>3</span>The model</div>
+          <h2>Weigh the evidence, then squash it</h2>
+          <p>Swish is a <strong>logistic regression</strong>. It multiplies each of its 30 features by a learned weight and adds them up. A big positive total means strong evidence for the home team. Then a single S-shaped curve turns that total into a probability between 0 and 100%.</p>
+          <p>It sounds too simple, but it beat XGBoost here. About 400 features that move together, on 15,000 rows, reward a model that's heavily penalised for leaning on any one of them.</p>
+          <dl class="term"><dt>Log-odds</dt><dd>The weighted total before the curve. 0 means 50/50, +1 is about 73%, −1 about 27%.</dd><dt>Regularisation</dt><dd>A penalty on big weights, so the model can't memorise noise.</dd></dl>
+        </div>
+        <div class="stage">
+          <div class="panel">
+            <p class="panel-title">From evidence to probability</p>
+            <p class="panel-sub">Drag the evidence total. The bands show Swish's three confidence tiers and how often each was right. <span id="sig-last"></span></p>
+            <svg id="sig" viewBox="0 0 640 280" role="img" aria-label="The logistic curve turning evidence into a win probability"></svg>
+            <div class="slider-row">
+              <input type="range" id="sig-x" min="-300" max="300" value="120" aria-label="Evidence total in log-odds">
+              <b class="num" id="sig-v"></b>
+            </div>
+          </div>
+          <div class="panel">
+            <p class="panel-title">Where the evidence comes from</p>
+            <p class="panel-sub">The 12 heaviest of 30 weights, from the model trained on every season. Many features move together, so read them as themes: how well a team shoots, what it gives up, and how good the opponent has been.</p>
+            <div class="wcap"><span>Feature</span><span>Lowers win chance</span><span>Raises win chance</span></div>
+            <div class="weights" id="wts"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="chapter alt" id="testing">
+      <div class="col">
+        <div class="side">
+          <div class="ch-n"><span>4</span>Testing</div>
+          <h2>Test it like it's the future</h2>
+          <p>The usual way to test a model is to shuffle the data and hold some out. For sports, that lets the model train on March and get tested on the previous November. It quietly knows the future.</p>
+          <p>Swish uses <strong>walk-forward validation</strong>: train on every season before, test on the next one, then roll forward. Each row on the right is one full retrain, and every number on this page comes from those blue cells.</p>
+          <dl class="term"><dt>Held-out data</dt><dd>Games the model never trained on. The only fair place to measure it.</dd><dt>Walk-forward</dt><dd>Repeatedly train on the past and test on what came next, the way it would actually be used.</dd></dl>
+        </div>
+        <div class="stage">
+          <div class="panel">
+            <p class="panel-title">Seven retrains, one season at a time</p>
+            <p class="panel-sub">Accuracy on the right is for that row's test season.</p>
+            <div class="wf" id="wf"></div>
+            <div class="legend"><span><i style="background:var(--ink)"></i>Trained on</span><span><i style="background:var(--swish)"></i>Tested on</span><span><i style="background:var(--faint);outline:1px solid var(--rule)"></i>Not seen yet</span></div>
+          </div>
+          <div class="panel">
+            <p class="panel-title">Swish against home court, by season</p>
+            <p class="panel-sub">A 63% average could hide one great year and six bad ones. It beats home court in all seven, including the 2020 bubble, when nobody had a home crowd.</p>
+            <div class="scroll"><svg id="season-chart" viewBox="0 0 700 270" role="img" aria-label="Accuracy by season, Swish against always picking the home team"></svg></div>
+            <div class="legend"><span><i style="background:var(--swish)"></i>Swish</span><span><i style="background:var(--grey-bar)"></i>Always pick the home team</span></div>
+          </div>
+          <div class="panel">
+            <p class="panel-title">The whole pipeline</p>
+            <ol class="steps">
+              <li><b>Scrape</b>An async Playwright crawler pulls every box score from basketball-reference, 2016 to 2024, with retries, backoff and a local cache.</li>
+              <li><b>Parse</b>Each game becomes two rows, one per team, with basic and advanced stats: <span class="num" id="n-rows"></span> team-games.</li>
+              <li><b>Engineer</b>10-game rolling averages kept inside each season, joined with the opponent's form and who's at home.</li>
+              <li><b>Select</b>Forward selection keeps 30 features, scored with <code>TimeSeriesSplit</code> so selection never sees the future either.</li>
+              <li><b>Train</b>L2-regularised logistic regression, retrained for every walk-forward fold.</li>
+              <li><b>Reconcile</b>Each game is predicted from both sides, which disagreed on <span class="num" id="contra"></span> of games. Averaging them fixes that and adds 0.6 points.</li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="chapter" id="calibration">
+      <div class="col">
+        <div class="side">
+          <div class="ch-n"><span>5</span>Calibration</div>
+          <h2>When it says 70%, it should win 70%</h2>
+          <p>A pick is only half the output. Swish also says how sure it is, and that number is only useful if it's honest. Group every prediction by its stated probability, and check how often those teams really won. On average Swish is off by <strong><span id="ece" class="num"></span></strong>.</p>
+          <p>Honest probabilities cut both ways: a 75% favourite still loses one game in four. Below are its most confident misses.</p>
+          <dl class="term"><dt>Calibration</dt><dd>Whether stated probabilities match real frequencies. A well-calibrated 70% comes true about 70% of the time.</dd></dl>
+        </div>
+        <div class="stage">
+          <div class="two">
+            <div class="panel">
+              <p class="panel-title">Said vs happened</p>
+              <p class="panel-sub">Each dot is a 10-point band, sized by game count. On the dashed line is perfect.</p>
+              <svg id="calib" viewBox="0 0 400 340" role="img" aria-label="Calibration chart: predicted win probability against observed win rate, close to the diagonal"></svg>
+            </div>
+            <div class="panel">
+              <p class="panel-title">Only pick when it's sure</p>
+              <p class="panel-sub">Skip games where the favourite is below a confidence.</p>
+              <div class="slider-row">
+                <input type="range" id="thr" min="50" max="80" step="1" value="65" aria-label="Minimum confidence">
+                <b class="num" id="thr-v"></b>
+              </div>
+              <div class="readout">
+                <div><b class="num" id="thr-acc"></b><span>right on those</span></div>
+                <div><b class="num" id="thr-n"></b><span id="thr-share"></span></div>
+              </div>
+              <svg id="curve" viewBox="0 0 400 220" role="img" aria-label="Accuracy rises as Swish only picks games it is more confident about"></svg>
+            </div>
+          </div>
+          <div class="panel">
+            <p class="panel-title">Its most confident misses</p>
+            <p class="panel-sub"><span id="m-summary"></span></p>
+            <ul class="misses" id="misses"></ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="chapter alt" id="tests">
+      <div class="col">
+        <div class="side">
+          <div class="ch-n"><span>6</span>Guardrails</div>
+          <h2>Make the rules fail the build</h2>
+          <p>Everything above is a promise that's easy to break by accident: a refactor that lets a rolling window peek one game ahead, or a tweak that lifts accuracy while wrecking calibration in one season.</p>
+          <p>So the promises are tests. <strong>Nineteen of them run in CI</strong> on Python 3.11 to 3.13, and a change that breaks one doesn't get merged.</p>
+        </div>
+        <div class="stage">
+          <div class="panel">
+            <ul class="checks">
+              <li><svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5" fill="none" stroke="var(--hit)" stroke-width="2"/></svg><span><b>No future in training</b>Every fold's training dates end before its test dates.</span><span class="pass">pass</span></li>
+              <li><svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5" fill="none" stroke="var(--hit)" stroke-width="2"/></svg><span><b>Form stays in its season</b>No rolling window crosses from one season into the next.</span><span class="pass">pass</span></li>
+              <li><svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5" fill="none" stroke="var(--hit)" stroke-width="2"/></svg><span><b>One winner per game</b>Reconciled probabilities for the two teams always sum to 1.</span><span class="pass">pass</span></li>
+              <li><svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5" fill="none" stroke="var(--hit)" stroke-width="2"/></svg><span><b>Probabilities stay honest</b>Expected calibration error has to stay under 0.05.</span><span class="pass">pass</span></li>
+              <li><svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5" fill="none" stroke="var(--hit)" stroke-width="2"/></svg><span><b>Better than home court, overall</b>The model has to beat always picking the home team.</span><span class="pass">pass</span></li>
+              <li><svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5" fill="none" stroke="var(--hit)" stroke-width="2"/></svg><span><b>And in every season</b>One bad year fails the build, however good the average is.</span><span class="pass">pass</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="end">
+      <div class="col">
+        <div>
+          <h2>Every number here is generated, never typed.</h2>
+          <p>One command reruns the backtest and rewrites this page's data, so the site can't drift from the code.</p>
+        </div>
+        <div class="btns">
+          <a class="btn solid" href="https://github.com/nakulpatel0306/swish-nba-match-predictor">View the code</a>
+          <a class="btn" href="https://github.com/nakulpatel0306/swish-nba-match-predictor/blob/main/reports/RESULTS.md">Full results</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="col">
+      <span>Swish, by <a href="https://nakul-patel.dev">Nakul Patel</a>. Python, pandas, scikit-learn, XGBoost, Playwright.</span>
+      <span>Data from basketball-reference. Team logos are trademarks of the NBA and its teams. Code MIT licensed.</span>
+    </div>
+  </footer>
+
+  <div class="tip" id="tip"></div>
+
+  <script src="data/swish.js"></script>
+  <script>
+  (() => {
+    const D = window.SWISH;
+    const C = Object.fromEntries(D.games_columns.map((c, i) => [c, i]));
+    const pct = (x, d = 1) => (100 * x).toFixed(d) + "%";
+    const fmt = n => n.toLocaleString("en-US");
+    const $ = id => document.getElementById(id);
+    const SVG = "http://www.w3.org/2000/svg";
+    const el = (tag, attrs = {}, parent) => {
+      const e = document.createElementNS(SVG, tag);
+      for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+      if (parent) parent.appendChild(e);
+      return e;
+    };
+    const INK = "#0e1116", BODY = "#3a404b", MUTED = "#6b7280", GRID = "#e3e7ee", BLUE = "#2350f0", GREY = "#b9bfc9", HIT = "#12804a", MISS = "#c2362f";
+
+    const TEAMS = {
+      ATL: ["Atlanta", "Hawks"], BOS: ["Boston", "Celtics"], BRK: ["Brooklyn", "Nets"], CHI: ["Chicago", "Bulls"],
+      CHO: ["Charlotte", "Hornets"], CLE: ["Cleveland", "Cavaliers"], DAL: ["Dallas", "Mavericks"], DEN: ["Denver", "Nuggets"],
+      DET: ["Detroit", "Pistons"], GSW: ["Golden State", "Warriors"], HOU: ["Houston", "Rockets"], IND: ["Indiana", "Pacers"],
+      LAC: ["Los Angeles", "Clippers"], LAL: ["Los Angeles", "Lakers"], MEM: ["Memphis", "Grizzlies"], MIA: ["Miami", "Heat"],
+      MIL: ["Milwaukee", "Bucks"], MIN: ["Minnesota", "Timberwolves"], NOP: ["New Orleans", "Pelicans"], NYK: ["New York", "Knicks"],
+      OKC: ["Oklahoma City", "Thunder"], ORL: ["Orlando", "Magic"], PHI: ["Philadelphia", "76ers"], PHO: ["Phoenix", "Suns"],
+      POR: ["Portland", "Trail Blazers"], SAC: ["Sacramento", "Kings"], SAS: ["San Antonio", "Spurs"], TOR: ["Toronto", "Raptors"],
+      UTA: ["Utah", "Jazz"], WAS: ["Washington", "Wizards"],
+    };
+    const team = code => TEAMS[code] || [code, code];
+    const mini = code => TEAMS[code] ? `<img class="mini" src="logos/${code}.svg" alt="" loading="lazy">` : "";
+    const setLogo = (img, code) => { img.style.visibility = TEAMS[code] ? "" : "hidden"; if (TEAMS[code]) img.src = `logos/${code}.svg`; };
+    const seasonLabel = s => `${s - 1}–${String(s).slice(2)}`;
+    const shortDate = iso => new Date(iso + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+    const S = D.summary;
+    const games = D.games;
+    const swishPicksHome = g => g[C.p_home] > 0.5 || (g[C.p_home] === 0.5 && g[C.home] < g[C.away]);
+    const homeWon = g => g[C.home_pts] > g[C.away_pts];
+    const logit = p => Math.log(p / (1 - p));
+
+    const tip = $("tip");
+    const showTip = (e, text) => { tip.textContent = text; tip.style.opacity = 1; tip.style.left = Math.min(e.clientX + 14, innerWidth - 270) + "px"; tip.style.top = e.clientY + 14 + "px"; };
+    const hideTip = () => { tip.style.opacity = 0; };
+
+    // ---- Top bar turns solid after the hero ----
+    {
+      const bar = $("top"), hero = document.querySelector(".hero");
+      new IntersectionObserver(([e]) => bar.classList.toggle("solid", !e.isIntersecting), { rootMargin: "-60px 0px 0px 0px" }).observe(hero);
+    }
+
+    // ---- Beat Swish ----
+    $("pool-size").textContent = fmt(games.length);
+    let round = [], results = [], idx = 0, you = 0, sw = 0, played = 0;
+
+    function newRound() {
+      round = []; results = [];
+      const seen = new Set();
+      while (round.length < 10) {
+        const i = Math.floor(Math.random() * games.length);
+        if (!seen.has(i)) { seen.add(i); round.push(games[i]); }
+      }
+      idx = 0; you = 0; sw = 0; played = 0;
+      $("done").classList.remove("on");
+      $("g-play").style.display = "";
+      updateTally();
+      show();
+    }
+
+    function drawPips() {
+      $("pips").setAttribute("aria-label", `Game ${Math.min(idx + 1, 10)} of 10`);
+      $("pips").innerHTML = Array.from({ length: 10 }, (_, i) => `<i class="${i < results.length ? (results[i] ? "hit" : "miss") : i === idx ? "now" : ""}"></i>`).join("");
+    }
+
+    function formStrip(node, form) {
+      node.innerHTML = "";
+      const w = [...form].filter(r => r === "W").length;
+      node.setAttribute("role", "img");
+      node.setAttribute("aria-label", `${w} wins, ${form.length - w} losses in the last ${form.length}`);
+      for (const r of form.padStart(10, "-")) {
+        const i = document.createElement("i");
+        if (r === "W") i.className = "w";
+        if (r === "-") i.style.visibility = "hidden";
+        node.appendChild(i);
+      }
+    }
+
+    function show() {
+      const g = round[idx];
+      const [hc, hn] = team(g[C.home]), [ac, an] = team(g[C.away]);
+      const d = new Date(g[C.date] + "T12:00:00");
+      $("g-date").textContent = d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" }) + ", " + seasonLabel(g[C.season]) + " season";
+      setLogo($("a-logo"), g[C.away]); setLogo($("h-logo"), g[C.home]);
+      $("a-city").textContent = ac; $("a-name").textContent = an;
+      $("h-city").textContent = hc; $("h-name").textContent = hn;
+      formStrip($("a-form"), g[C.away_form]);
+      formStrip($("h-form"), g[C.home_form]);
+      for (const [b, n] of [[$("pick-a"), an], [$("pick-h"), hn]]) {
+        b.textContent = n; b.disabled = false; b.className = "pick";
+        b.setAttribute("aria-label", "Pick the " + n);
+      }
+      $("reveal").classList.remove("on");
+      $("p-fill").classList.remove("on");
+      drawPips();
+    }
+
+    function pick(home) {
+      const g = round[idx];
+      const p = g[C.p_home];
+      const hw = homeWon(g), swishHome = swishPicksHome(g);
+      const youRight = home === hw, swRight = swishHome === hw;
+      played++; if (youRight) you++; if (swRight) sw++;
+      results.push(youRight);
+
+      $("pick-a").disabled = $("pick-h").disabled = true;
+      $(home ? "pick-h" : "pick-a").classList.add("chosen");
+      $(home ? "pick-a" : "pick-h").classList.add("faded");
+
+      const [, hn] = team(g[C.home]), [, an] = team(g[C.away]);
+      const fav = swishHome ? hn : an, conf = Math.max(p, 1 - p);
+      $("s-pick").innerHTML = `<b>${fav}, ${pct(conf, 0)}</b>`;
+      $("p-a").textContent = an + " " + pct(1 - p, 0);
+      $("p-h").textContent = pct(p, 0) + " " + hn;
+      $("reveal").classList.add("on");
+      // The bar grows out from the 50% line towards Swish's favourite.
+      const fill = $("p-fill");
+      fill.style.left = (swishHome ? 50 : p * 100) + "%";
+      fill.style.width = Math.abs(p - 0.5) * 100 + "%";
+      fill.style.transformOrigin = swishHome ? "left" : "right";
+      requestAnimationFrame(() => requestAnimationFrame(() => fill.classList.add("on")));
+      const hcl = hw ? "won" : "lost", acl = hw ? "lost" : "won";
+      $("final").innerHTML = `<span class="${acl}">${mini(g[C.away])}${g[C.away]} ${g[C.away_pts]}</span> &nbsp;<span class="${hcl}">${mini(g[C.home])}${g[C.home]} ${g[C.home_pts]}</span>`;
+      $("v-you").innerHTML = `<i class="dot" style="background:var(--you)"></i>You <span class="${youRight ? "ok" : "no"}">${youRight ? "right" : "wrong"}</span>`;
+      $("v-swish").innerHTML = `<i class="dot" style="background:var(--swish)"></i>Swish <span class="${swRight ? "ok" : "no"}">${swRight ? "right" : "wrong"}</span>`;
+      $("why").innerHTML = explain(conf, swRight);
+      $("next").textContent = idx === 9 ? "See your result" : "Next game";
+      updateTally();
+      drawPips();
+      setLastGame(g);
+      $("next").focus({ preventScroll: true });
+    }
+
+    function explain(conf, right) {
+      const [lo, hi] = S.tier_edges;
+      const edge = conf - 0.5;
+      const tier = D.tiers[edge < lo ? 0 : edge < hi ? 1 : 2];
+      const name = { "Toss-up": "a toss-up", "Lean": "a lean", "Confident": "a confident pick" }[tier.tier] || tier.tier;
+      const tail = right ? "" : " This was one of the misses.";
+      return `Swish called this ${name}. Across ${fmt(tier.n)} predictions like it, it was right ${pct(tier.accuracy)} of the time.${tail} <a href="#calibration">Why that matters</a>`;
+    }
+
+    function updateTally() {
+      $("you-score").innerHTML = `${you}<small>/${played}</small>`;
+      $("swish-score").innerHTML = `${sw}<small>/${played}</small>`;
+    }
+
+    function next() {
+      if (idx < 9) { idx++; show(); return; }
+      $("g-play").style.display = "none";
+      const h = you > sw ? "You beat Swish." : you === sw ? "A tie with Swish." : "Swish wins this round.";
+      $("done-h").textContent = `${h} ${you} to ${sw}.`;
+      $("done-p").textContent = `Ten games is a tiny sample, so luck decides a lot of rounds. Over all ${fmt(S.games)} held-out games, Swish was right ${pct(S.accuracy)} of the time, and picking the home team every time gets ${pct(S.home_court)}.`;
+      $("done").classList.add("on");
+      idx = 10; drawPips();
+      $("again").focus({ preventScroll: true });
+    }
+
+    $("pick-a").addEventListener("click", () => pick(false));
+    $("pick-h").addEventListener("click", () => pick(true));
+    $("next").addEventListener("click", next);
+    $("again").addEventListener("click", newRound);
+
+    // ---- 1. Baselines ----
+    $("hc-1").textContent = pct(S.home_court);
+    $("lift-all").textContent = (100 * (S.accuracy - S.home_court)).toFixed(1);
+    $("n-preds").textContent = fmt(S.predictions);
+    $("auc").textContent = S.auc.toFixed(3);
+    $("brier").textContent = S.brier.toFixed(3);
+    $("ece2").textContent = S.ece.toFixed(3);
+    {
+      const rungs = $("rungs"), LO = 0.45, HI = 0.66;
+      const tags = { "Coin flip": "guess at random", "Last game's box score": "no rolling form", "Always pick the home team": "the line to beat", "Logistic regression": "before reconciling", "Swish (reconciled)": "logistic regression, reconciled" };
+      D.ladder.forEach((r, i) => {
+        const best = i === D.ladder.length - 1;
+        const row = document.createElement("div");
+        row.className = "rung" + (best ? " best" : r.model === "Always pick the home team" ? " line" : "");
+        row.innerHTML = `<div class="label">${r.model}${tags[r.model] ? `<span class="tag">${tags[r.model]}</span>` : ""}</div><div class="track"><div class="fill"></div></div><div class="v num">${pct(r.accuracy)}</div>`;
+        rungs.appendChild(row);
+        row.querySelector(".fill").style.width = ((r.accuracy - LO) / (HI - LO) * 100).toFixed(2) + "%";
+      });
+      // Ladder bars grow the first time they're seen: the one entrance on the page.
+      const fills = [...rungs.querySelectorAll(".fill")];
+      const grow = () => fills.forEach(f => f.classList.add("on"));
+      if (!("IntersectionObserver" in window) || matchMedia("(prefers-reduced-motion: reduce)").matches) grow();
+      else {
+        const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { grow(); io.disconnect(); } }, { threshold: 0.3 });
+        io.observe(rungs);
+      }
+    }
+
+    // ---- 2. Rolling window ----
+    $("n-cands").textContent = fmt(S.candidates);
+    {
+      const bySeason = {};
+      for (const g of games) for (const side of ["home", "away"]) {
+        const key = g[C[side]] + "|" + g[C.season];
+        (bySeason[key] ||= []).push(g);
+      }
+      const seasons = [...new Set(games.map(g => g[C.season]))].sort();
+      const tSel = $("r-team"), sSel = $("r-season"), kIn = $("r-k"), svg = $("roll");
+      tSel.innerHTML = Object.keys(TEAMS).map(c => `<option value="${c}">${TEAMS[c].join(" ")}</option>`).join("");
+      sSel.innerHTML = seasons.map(s => `<option value="${s}">${seasonLabel(s)}</option>`).join("");
+      tSel.value = "BOS"; sSel.value = String(seasons[seasons.length - 1]);
+      let series = [];
+
+      function load() {
+        const code = tSel.value;
+        setLogo($("r-logo"), code);
+        series = (bySeason[code + "|" + sSel.value] || []).slice().sort((a, b) => a[C.date] < b[C.date] ? -1 : 1).map(g => {
+          const h = g[C.home] === code;
+          const f = h ? g[C.home_pts] : g[C.away_pts], a = h ? g[C.away_pts] : g[C.home_pts];
+          return { date: g[C.date], opp: h ? g[C.away] : g[C.home], home: h, margin: f - a };
+        });
+        kIn.max = series.length - 1;
+        kIn.value = Math.min(Math.max(10, Math.round(series.length / 2)), series.length - 1);
+        draw();
+      }
+
+      function draw() {
+        svg.innerHTML = "";
+        const k = +kIn.value, n = series.length;
+        const L = 34, T = 12, W = 636, H = 196, M = 40;
+        const y = m => T + H / 2 - Math.max(-M, Math.min(M, m)) / M * (H / 2);
+        const slot = W / n, bw = Math.max(2, slot - 2);
+        for (const m of [-30, -15, 0, 15, 30]) {
+          el("line", { x1: L, x2: L + W, y1: y(m), y2: y(m), stroke: m === 0 ? "#aab1bd" : GRID }, svg);
+          el("text", { x: L - 6, y: y(m) + 4, "text-anchor": "end", "font-size": 11, fill: MUTED }, svg).textContent = (m > 0 ? "+" : "") + m;
+        }
+        el("rect", { x: L + slot * (k - 10), y: T - 4, width: slot * 10, height: H + 8, fill: "#2350f0", "fill-opacity": .09, rx: 6 }, svg);
+        const win = series.slice(k - 10, k);
+        const avg = win.reduce((s, g) => s + g.margin, 0) / 10;
+        series.forEach((g, i) => {
+          const inWin = i >= k - 10 && i < k, isT = i === k, x = L + slot * i + (slot - bw) / 2;
+          const top = Math.min(y(0), y(g.margin)), h = Math.max(1.5, Math.abs(y(g.margin) - y(0)));
+          const r = el("rect", { x, y: top, width: bw, height: h, rx: Math.min(2, bw / 3), fill: isT ? "none" : inWin ? (g.margin > 0 ? INK : "#8d95a3") : (g.margin > 0 ? "#cdd2da" : "#e1e4ea"), stroke: isT ? "#f2581d" : "none", "stroke-width": isT ? 2 : 0 }, svg);
+          r.addEventListener("mousemove", e => showTip(e, `${shortDate(g.date)}, ${g.home ? "vs" : "at"} ${team(g.opp)[1]}: ${g.margin > 0 ? "won" : "lost"} by ${Math.abs(g.margin)}`));
+          r.addEventListener("mouseleave", hideTip);
+        });
+        el("line", { x1: L + slot * (k - 10), x2: L + slot * k, y1: y(avg), y2: y(avg), stroke: BLUE, "stroke-width": 3, "stroke-linecap": "round" }, svg);
+        el("text", { x: L + slot * (k - 5), y: T + H + 22, "text-anchor": "middle", "font-size": 12, fill: BLUE, "font-weight": 650 }, svg).textContent = "window: last 10";
+        el("text", { x: Math.min(L + slot * (k + .5), L + W - 4), y: T + H + 38, "text-anchor": Math.abs(k - n) < 6 ? "end" : "middle", "font-size": 12, fill: "#f2581d", "font-weight": 650 }, svg).textContent = "predicting";
+        const t = series[k];
+        $("r-kv").textContent = `Game ${k + 1}`;
+        $("r-avg").textContent = (avg > 0 ? "+" : "") + avg.toFixed(1);
+        $("r-wins").textContent = win.filter(g => g.margin > 0).length + "–" + win.filter(g => g.margin < 0).length;
+        $("r-out").textContent = (t.margin > 0 ? "W +" : "L ") + t.margin;
+        $("r-out").style.color = t.margin > 0 ? HIT : MISS;
+        $("r-out-l").textContent = `${shortDate(t.date)}, ${t.home ? "vs" : "at"} ${team(t.opp)[1]}`;
+      }
+
+      tSel.addEventListener("change", load);
+      sSel.addEventListener("change", load);
+      kIn.addEventListener("input", draw);
+      load();
+    }
+
+    // ---- 3. Sigmoid + weights ----
+    let setLastGame = () => {};
+    {
+      const svg = $("sig"), L = 44, T = 14, W = 580, H = 210, XL = -3, XH = 3;
+      const sx = v => L + (v - XL) / (XH - XL) * W, sy = p => T + H - p * H;
+      const sig = z => 1 / (1 + Math.exp(-z));
+      const [lo, hi] = S.tier_edges;
+      const bands = [
+        [logit(0.5 + hi), XH, D.tiers[2]], [logit(0.5 + lo), logit(0.5 + hi), D.tiers[1]], [logit(0.5 - lo), logit(0.5 + lo), D.tiers[0]],
+        [logit(0.5 - hi), logit(0.5 - lo), D.tiers[1]], [XL, logit(0.5 - hi), D.tiers[2]],
+      ];
+      const shade = { "Toss-up": .05, "Lean": .1, "Confident": .17 };
+      for (const [a, b, t] of bands) {
+        el("rect", { x: sx(a), y: T, width: sx(b) - sx(a), height: H, fill: BLUE, "fill-opacity": shade[t.tier] }, svg);
+      }
+      // Labels sit under the curve; the two narrow middle bands sit at different heights to stay apart.
+      bands.slice(0, 3).forEach(([a, b, t], i) => {
+        const lx = i === 0 ? sx(a) + 10 : (sx(a) + sx(b)) / 2, ly = T + H - (i === 1 ? 26 : 56), anchor = i === 0 ? "start" : "middle";
+        el("text", { x: lx, y: ly, "text-anchor": anchor, "font-size": 11.5, fill: "#1636b8", "font-weight": 650 }, svg).textContent = t.tier;
+        el("text", { x: lx, y: ly + 13, "text-anchor": anchor, "font-size": 11, fill: "#1636b8" }, svg).textContent = pct(t.accuracy, 0) + " right";
+      });
+      for (const p of [0, .25, .5, .75, 1]) {
+        el("line", { x1: L, x2: L + W, y1: sy(p), y2: sy(p), stroke: "#d5dae3", "stroke-dasharray": p === .5 ? "" : "2 4" }, svg);
+        el("text", { x: L - 8, y: sy(p) + 4, "text-anchor": "end", "font-size": 11, fill: MUTED }, svg).textContent = Math.round(p * 100) + "%";
+      }
+      for (let v = XL; v <= XH; v++) el("text", { x: sx(v), y: T + H + 18, "text-anchor": "middle", "font-size": 11, fill: MUTED }, svg).textContent = (v > 0 ? "+" : "") + v;
+      el("text", { x: sx(0), y: T + H + 38, "text-anchor": "middle", "font-size": 12, fill: BODY }, svg).textContent = "Evidence for the home team (log-odds)";
+      const pts = [];
+      for (let v = XL; v <= XH + 1e-9; v += 0.05) pts.push(`${sx(v)},${sy(sig(v))}`);
+      el("polyline", { points: pts.join(" "), fill: "none", stroke: INK, "stroke-width": 2.5 }, svg);
+      const last = el("g", { style: "display:none" }, svg);
+      const lastDot = el("circle", { r: 7, fill: "none", stroke: "#f2581d", "stroke-width": 2.5 }, last);
+      const gx = el("line", { stroke: BLUE, "stroke-dasharray": "3 3" }, svg), gy = el("line", { stroke: BLUE, "stroke-dasharray": "3 3" }, svg);
+      const dot = el("circle", { r: 7, fill: BLUE, stroke: "#fff", "stroke-width": 2 }, svg);
+      const input = $("sig-x");
+      const upd = () => {
+        const z = input.value / 100, p = sig(z);
+        dot.setAttribute("cx", sx(z)); dot.setAttribute("cy", sy(p));
+        Object.entries({ x1: sx(z), x2: sx(z), y1: sy(p), y2: T + H }).forEach(([k, v]) => gx.setAttribute(k, v));
+        Object.entries({ x1: L, x2: sx(z), y1: sy(p), y2: sy(p) }).forEach(([k, v]) => gy.setAttribute(k, v));
+        $("sig-v").textContent = `${(z > 0 ? "+" : "") + z.toFixed(2)} → ${pct(p, 0)}`;
+      };
+      input.addEventListener("input", upd);
+      upd();
+      setLastGame = g => {
+        const z = Math.max(XL, Math.min(XH, logit(g[C.p_home])));
+        lastDot.setAttribute("cx", sx(z)); lastDot.setAttribute("cy", sy(sig(z)));
+        last.style.display = "";
+        $("sig-last").innerHTML = `The orange ring is the last game you played: ${team(g[C.away])[1]} at ${team(g[C.home])[1]}, ${pct(g[C.p_home], 0)} for the home team.`;
+      };
+    }
+    {
+      const top = [...D.weights].sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight)).slice(0, 12);
+      const max = Math.max(...top.map(w => Math.abs(w.weight)));
+      const who = { team: "Team", opponent: "Opponent", venue: "Venue" };
+      $("wts").innerHTML = top.map(w => {
+        const bar = `<span style="width:${(Math.abs(w.weight) / max * 100).toFixed(1)}%"></span>`;
+        return `<div class="wrow"><div class="wl">${w.label[0].toUpperCase() + w.label.slice(1)}<small>${who[w.side]}, ${w.window}</small></div><div class="neg">${w.weight < 0 ? bar : ""}</div><div class="pos">${w.weight > 0 ? bar : ""}</div></div>`;
+      }).join("");
+    }
+
+    // ---- 4. Walk-forward + seasons ----
+    {
+      const all = [2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024];
+      const wf = $("wf");
+      const head = document.createElement("div");
+      head.className = "wf-row head";
+      head.innerHTML = `<span></span>` + all.map(s => `<span class="cell num">${seasonLabel(s).replace(/^20/, "’")}</span>`).join("") + `<span class="acc">Accuracy</span>`;
+      wf.appendChild(head);
+      D.seasons.forEach(s => {
+        const row = document.createElement("div");
+        row.className = "wf-row";
+        row.innerHTML = `<span class="lab">Test ${seasonLabel(s.season).replace(/^20/, "’")}</span>` + all.map(a => `<span class="cell ${a < s.season ? "train" : a === s.season ? "test" : ""}"></span>`).join("") + `<span class="acc num">${pct(s.accuracy)}</span>`;
+        row.addEventListener("mousemove", e => showTip(e, `Trained on ${s.season - 2016} season${s.season - 2016 > 1 ? "s" : ""} (2015–16 to ${seasonLabel(s.season - 1)}), tested on ${seasonLabel(s.season)}: ${pct(s.accuracy)} vs ${pct(s.home_court)} for home court`));
+        row.addEventListener("mouseleave", hideTip);
+        wf.appendChild(row);
+      });
+    }
+    {
+      const svg = $("season-chart"), L = 40, T = 14, W = 650, H = 200, LO2 = 0.5, HI2 = 0.7;
+      const y = v => T + H - (v - LO2) / (HI2 - LO2) * H;
+      for (let v = LO2; v <= HI2 + 1e-9; v += 0.05) {
+        el("line", { x1: L, x2: L + W, y1: y(v), y2: y(v), stroke: GRID }, svg);
+        el("text", { x: L - 8, y: y(v) + 4, "text-anchor": "end", "font-size": 11, fill: MUTED }, svg).textContent = Math.round(v * 100) + "%";
+      }
+      const n = D.seasons.length, slot = W / n, bw = Math.min(30, slot / 3.2);
+      D.seasons.forEach((s, i) => {
+        const mid = L + slot * (i + 0.5);
+        el("rect", { x: mid - bw - 2, y: y(s.home_court), width: bw, height: y(LO2) - y(s.home_court), fill: GREY, rx: 3 }, svg);
+        el("rect", { x: mid + 2, y: y(s.accuracy), width: bw, height: y(LO2) - y(s.accuracy), fill: BLUE, rx: 3 }, svg);
+        el("text", { x: mid + 2 + bw / 2, y: y(s.accuracy) - 7, "text-anchor": "middle", "font-size": 12, "font-weight": 650, fill: INK }, svg).textContent = pct(s.accuracy);
+        el("text", { x: mid, y: T + H + 20, "text-anchor": "middle", "font-size": 12, fill: BODY }, svg).textContent = seasonLabel(s.season);
+        el("text", { x: mid, y: T + H + 37, "text-anchor": "middle", "font-size": 11.5, fill: HIT, "font-weight": 650 }, svg).textContent = "+" + (100 * (s.accuracy - s.home_court)).toFixed(1) + " pts";
+        const hit = el("rect", { x: mid - slot / 2, y: T, width: slot, height: H, fill: "transparent" }, svg);
+        hit.addEventListener("mousemove", e => showTip(e, `${seasonLabel(s.season)}: Swish ${pct(s.accuracy)} vs home court ${pct(s.home_court)} on ${fmt(s.n)} predictions${s.season === 2020 ? ". Includes the bubble." : ""}`));
+        hit.addEventListener("mouseleave", hideTip);
+      });
+    }
+    $("n-rows").textContent = fmt(S.team_games);
+    $("contra").textContent = pct(S.contradictions_before);
+
+    // ---- 5. Calibration ----
+    $("ece").textContent = (100 * S.ece).toFixed(1) + " points";
+    {
+      const svg = $("calib"), L = 40, T = 10, W = 345, H = 280;
+      const x = v => L + v * W, y = v => T + H - v * H;
+      for (let v = 0; v <= 1.001; v += 0.25) {
+        el("line", { x1: x(0), x2: x(1), y1: y(v), y2: y(v), stroke: GRID }, svg);
+        el("text", { x: L - 8, y: y(v) + 4, "text-anchor": "end", "font-size": 11, fill: MUTED }, svg).textContent = Math.round(v * 100) + "%";
+        el("text", { x: x(v), y: T + H + 18, "text-anchor": "middle", "font-size": 11, fill: MUTED }, svg).textContent = Math.round(v * 100) + "%";
+      }
+      el("line", { x1: x(0), y1: y(0), x2: x(1), y2: y(1), stroke: INK, "stroke-dasharray": "4 4" }, svg);
+      const maxN = Math.max(...D.calibration.map(c => c.n));
+      const pts = D.calibration.filter(c => c.n >= 20);
+      el("polyline", { points: pts.map(c => `${x(c.predicted)},${y(c.observed)}`).join(" "), fill: "none", stroke: BLUE, "stroke-width": 2 }, svg);
+      for (const c of pts) {
+        const dot = el("circle", { cx: x(c.predicted), cy: y(c.observed), r: 4 + 10 * Math.sqrt(c.n / maxN), fill: BLUE, "fill-opacity": .85, stroke: "#fff", "stroke-width": 1.5 }, svg);
+        dot.addEventListener("mousemove", e => showTip(e, `Said ${pct(c.predicted)}, won ${pct(c.observed)} of ${fmt(c.n)}`));
+        dot.addEventListener("mouseleave", hideTip);
+      }
+      el("text", { x: x(0.5), y: T + H + 38, "text-anchor": "middle", "font-size": 12, fill: BODY }, svg).textContent = "Swish's predicted win probability";
+    }
+    const confs = games.map(g => [Math.max(g[C.p_home], 1 - g[C.p_home]), swishPicksHome(g) === homeWon(g)]).sort((a, b) => b[0] - a[0]);
+    {
+      const curve = [];
+      let hits = 0;
+      confs.forEach(([c, r], i) => { if (r) hits++; curve.push([c, (i + 1) / confs.length, hits / (i + 1)]); });
+      const statAt = t => {
+        let n = 0, h = 0;
+        for (const [c, r] of confs) { if (c < t) break; n++; if (r) h++; }
+        return [n, n ? h / n : NaN];
+      };
+      const cv = $("curve"), CL = 40, CT = 10, CW = 345, CH = 170, ALO = 0.6, AHI = 0.9;
+      const cx = cov => CL + cov * CW, cy = a => CT + CH - (Math.min(Math.max(a, ALO), AHI) - ALO) / (AHI - ALO) * CH;
+      for (let a = ALO; a <= AHI + 1e-9; a += 0.1) {
+        el("line", { x1: cx(0), x2: cx(1), y1: cy(a), y2: cy(a), stroke: GRID }, cv);
+        el("text", { x: CL - 8, y: cy(a) + 4, "text-anchor": "end", "font-size": 11, fill: MUTED }, cv).textContent = Math.round(a * 100) + "%";
+      }
+      for (const v of [0, 0.25, 0.5, 0.75, 1]) el("text", { x: cx(v), y: CT + CH + 18, "text-anchor": "middle", "font-size": 11, fill: MUTED }, cv).textContent = Math.round(v * 100) + "%";
+      el("text", { x: cx(0.5), y: CT + CH + 36, "text-anchor": "middle", "font-size": 12, fill: BODY }, cv).textContent = "Share of games Swish picks";
+      const step = Math.max(1, Math.floor(curve.length / 300));
+      const line = curve.filter((_, i) => i >= 30 && (i % step === 0 || i === curve.length - 1));
+      el("polyline", { points: line.map(([, cov, a]) => `${cx(cov)},${cy(a)}`).join(" "), fill: "none", stroke: BLUE, "stroke-width": 2 }, cv);
+      const marker = el("circle", { r: 6, fill: BLUE, stroke: "#fff", "stroke-width": 2 }, cv);
+      const thr = $("thr");
+      const updateThr = () => {
+        const [n, a] = statAt(thr.value / 100);
+        $("thr-v").textContent = thr.value + "%+";
+        $("thr-acc").textContent = n ? pct(a) : "–";
+        $("thr-n").textContent = fmt(n);
+        $("thr-share").textContent = `games, ${pct(n / confs.length, 0)} of all`;
+        if (n) { marker.setAttribute("cx", cx(n / confs.length)); marker.setAttribute("cy", cy(a)); marker.style.display = ""; }
+        else marker.style.display = "none";
+      };
+      thr.addEventListener("input", updateThr);
+      updateThr();
+    }
+    {
+      const sure = confs.filter(([c]) => c >= 0.75);
+      const lost = sure.filter(([, r]) => !r).length;
+      $("m-summary").textContent = `When Swish was 75% sure or more, it still lost ${fmt(lost)} of ${fmt(sure.length)} games (${pct(lost / sure.length)}). Confident isn't certain, and an honest model says so.`;
+      const misses = games.filter(g => swishPicksHome(g) !== homeWon(g))
+        .sort((a, b) => Math.abs(b[C.p_home] - 0.5) - Math.abs(a[C.p_home] - 0.5)).slice(0, 5);
+      $("misses").innerHTML = misses.map(g => {
+        const favHome = swishPicksHome(g), fav = team(g[favHome ? C.home : C.away])[1], dogCode = g[favHome ? C.away : C.home], dog = team(dogCode)[1];
+        return `<li><span class="mt">${mini(dogCode)}<b>${dog} beat the ${fav}</b></span><span class="p num">${pct(Math.max(g[C.p_home], 1 - g[C.p_home]), 0)} ${fav}</span><span>${shortDate(g[C.date])}</span><span class="sc num">${g[C.away]} ${g[C.away_pts]}, ${g[C.home]} ${g[C.home_pts]}</span></li>`;
+      }).join("");
+    }
+
+    newRound();
+  })();
+  </script>
+</body>
+</html>
