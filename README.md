@@ -20,10 +20,10 @@ Predicts whether an NBA team wins its **next** game, using nine seasons of scrap
 | Model | Accuracy | AUC | Brier |
 |---|---|---|---|
 | Coin flip | 50.0% | - | - |
-| Raw box score features | 54.2% | - | - |
+| Raw box score features | 54.4% | - | - |
 | Home-court advantage only | 56.8% | - | - |
-| XGBoost, 30 selected features | 61.4% | 0.656 | - |
-| XGBoost, all 397 features | 62.4% | 0.668 | - |
+| XGBoost, 30 selected features | 61.6% | 0.658 | - |
+| XGBoost, all 397 features | 62.0% | 0.663 | - |
 | Logistic regression on rolling form + opponent | 62.6% | 0.676 | 0.227 |
 | **After game-level reconciliation** | **63.2%** | **0.678** | **0.226** |
 
