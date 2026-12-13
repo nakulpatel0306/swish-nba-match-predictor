@@ -88,21 +88,20 @@
     .pips i.miss { background: var(--miss); }
     .pips i.now { background: var(--ink); }
     .teams { display: grid; grid-template-columns: 1fr auto 1fr; align-items: stretch; }
-    .team { padding: 28px 24px 24px; }
-    .team.home { text-align: right; }
-    .at { align-self: center; color: var(--muted); font-size: 15px; font-weight: 500; }
+    /* A centred matchup: the two logos face each other with "at" level between them. */
+    .team { padding: 24px 20px 22px; text-align: center; min-width: 0; }
+    .at { align-self: start; margin-top: 60px; color: var(--muted); font-size: 15px; font-weight: 500; }
     .role { font-size: 13px; color: var(--muted); }
-    .tlogo { display: block; width: 64px; height: 64px; background: center / contain no-repeat; margin-bottom: 10px; }
-    .team.home .tlogo { margin-left: auto; }
+    .tlogo { display: block; width: 64px; height: 64px; background: center / contain no-repeat; }
+    .team .tlogo { width: 84px; height: 84px; margin: 6px auto 0; }
     .mini { width: 22px; height: 22px; object-fit: contain; vertical-align: -5px; margin-right: 6px; }
     .final .pts .mini { width: 26px; height: 26px; vertical-align: -3px; margin: 0 4px 0 0; }
     .final .pts > span { white-space: nowrap; }
     .final .pts .lost .mini { filter: grayscale(1); opacity: .5; }
-    .city { font-size: 15px; color: var(--body); margin-top: 12px; }
+    .city { font-size: 15px; color: var(--body); margin-top: 14px; }
     .name { font-size: clamp(34px, 3.8vw, 50px); font-weight: 850; line-height: .95; letter-spacing: -0.01em; font-variation-settings: "wdth" 66; overflow-wrap: break-word; }
     .rec { font-size: 13px; color: var(--muted); margin-top: 14px; }
-    .form { display: flex; gap: 4px; margin-top: 6px; }
-    .team.home .form { justify-content: flex-end; }
+    .form { display: flex; gap: 4px; margin-top: 6px; justify-content: center; }
     .form i { width: 15px; height: 15px; border-radius: 3px; background: var(--faint); }
     .form i.w { background: var(--ink); }
     .pick-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 0 24px 24px; }
@@ -288,7 +287,8 @@
       .panel { padding: 18px; }
       .team { padding: 22px 14px 16px; }
       .name { font-size: 28px; font-variation-settings: "wdth" 62; }
-      .tlogo { width: 52px; height: 52px; }
+      .team .tlogo { width: 60px; height: 60px; }
+      .at { margin-top: 46px; }
       .pick-row, .reveal { padding-left: 14px; padding-right: 14px; }
       .card-head { padding: 12px 14px; }
       .pips i { width: 9px; }
@@ -705,6 +705,17 @@
       }
     }
 
+    // A long one-word name ("Timberwolves") steps down in size rather than breaking mid-word.
+    function fitName(node) {
+      node.style.fontSize = "";
+      const oneWord = !node.textContent.includes(" ");
+      node.style.whiteSpace = oneWord ? "nowrap" : "";
+      if (!oneWord) return;
+      let size = parseFloat(getComputedStyle(node).fontSize);
+      while (node.scrollWidth > node.clientWidth && size > 18) node.style.fontSize = (size -= 1) + "px";
+    }
+    addEventListener("resize", () => { fitName($("a-name")); fitName($("h-name")); });
+
     function show() {
       const g = round[idx];
       const [hc, hn] = team(g[C.home]), [ac, an] = team(g[C.away]);
@@ -713,6 +724,7 @@
       setLogo($("a-logo"), g[C.away]); setLogo($("h-logo"), g[C.home]);
       $("a-city").textContent = ac; $("a-name").textContent = an;
       $("h-city").textContent = hc; $("h-name").textContent = hn;
+      fitName($("a-name")); fitName($("h-name"));
       formStrip($("a-form"), g[C.away_form]);
       formStrip($("h-form"), g[C.home_form]);
       for (const [b, n] of [[$("pick-a"), an], [$("pick-h"), hn]]) {
